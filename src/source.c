@@ -273,7 +273,8 @@ static CGImageRef thumbnail_of(CGImageRef img, size_t max, int orientation) {
     default: break;
     }
     CGContextConcatCTM(c, t);
-    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+    /* up to a reduction by 2 macOS's pixels are those of CoreGraphics' high quality; past that Medium is the closest */
+    CGContextSetInterpolationQuality(c, w * 2 >= sw && h * 2 >= sh ? kCGInterpolationHigh : kCGInterpolationMedium);
     CGContextDrawImage(c, CGRectMake(0, 0, fw, fh), img);
     CGImageRef out = CGBitmapContextCreateImage(c);
     CGContextRelease(c);

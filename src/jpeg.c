@@ -249,7 +249,7 @@ bool jpeg_write(Buf *out, const Item *it, double quality) {
     bool alpha = !cmyk && (r.channels == 2 || r.channels == 4);
     int comps = cmyk ? 4 : gray ? 1 : 3;
     Buf exif = { 0 };
-    exif_write(&exif, it->props, r.w, r.h, gray);
+    exif_write(&exif, it->props, r.w, r.h, gray || cmyk);   /* no {Exif} ColorSpace for CMYK */
     bool srgb = false;
     CFDataRef icc = cmyk ? CGColorSpaceCopyICCData(CGImageGetColorSpace(it->image)) : icc_of(it->image, &srgb);
     struct jpeg_compress_struct c;
@@ -276,6 +276,7 @@ bool jpeg_write(Buf *out, const Item *it, double quality) {
         double dx = 72, dy = 72;
         bool unit = dict_get_double(it->props, kCGImagePropertyDPIWidth, &dx);
         dict_get_double(it->props, kCGImagePropertyDPIHeight, &dy);
+        if (cmyk) c.write_JFIF_header = TRUE;   /* macOS writes one beside the Adobe marker */
         c.density_unit = unit ? 1 : 0;
         c.X_density = (UINT16)(dx + 0.5);
         c.Y_density = (UINT16)(dy + 0.5);
