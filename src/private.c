@@ -82,7 +82,7 @@ CGImageRef CGImageCreateFromIOSurface(IOSurfaceRef surface, CFDictionaryRef opti
 CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef type) {
     static const struct { const char *type, *ext; } all[] = {
         { "public.jpeg", "jpg jpeg jpe jfif jps" }, { "public.png", "png" }, { "com.compuserve.gif", "gif" },
-        { "public.tiff", "tiff tif fax g3 jfx jfax efx" }, { "com.microsoft.bmp", "bmp" }, { "com.apple.icns", "icns" },
+        { "public.tiff", "tiff tif fax g3 jfx jfax efx" }, { "com.microsoft.bmp", "bmp" }, { "com.apple.icns", "icns" }, { "public.heic", "heic hif" }, { "com.microsoft.ico", "ico" }, { "org.webmproject.webp", "webp" },
     };
     CFMutableArrayRef list = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
@@ -99,4 +99,45 @@ CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef type) {
         CFRelease(words);
     }
     return list;
+}
+
+const char *CGGetImageIOVersion(void) { return "2784.102.1"; }   /* macOS 26.7.2's */
+
+CGImageSourceRef CGImageSourceCreateWithFile(CFStringRef path, CFDictionaryRef options) {
+    if (!path || CFGetTypeID(path) != CFStringGetTypeID()) return NULL;
+    CFURLRef url = CFURLCreateWithFileSystemPath(NULL, path, kCFURLPOSIXPathStyle, false);
+    CGImageSourceRef source = url ? CGImageSourceCreateWithURL(url, options) : NULL;
+    if (url) CFRelease(url);
+    return source;
+}
+
+/* the picture in a new surface, 'BGRA' with premultiplied alpha */
+IOSurfaceRef CGImageSourceCreateIOSurfaceAtIndex(CGImageSourceRef source, size_t index, CFDictionaryRef options) {
+    CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, index, options) : NULL;
+    if (!image) return NULL;
+    int w = (int)CGImageGetWidth(image), h = (int)CGImageGetHeight(image), four = 4, format = 'BGRA';
+    const void *keys[4] = { kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement, kIOSurfacePixelFormat };
+    const int *numbers[4] = { &w, &h, &four, &format };
+    CFNumberRef values[4];
+    for (int i = 0; i < 4; i++) values[i] = CFNumberCreate(NULL, kCFNumberIntType, numbers[i]);
+    CFDictionaryRef d = CFDictionaryCreate(NULL, keys, (const void **)values, 4, &kCFTypeDictionaryKeyCallBacks,
+                                           &kCFTypeDictionaryValueCallBacks);
+    IOSurfaceRef surface = IOSurfaceCreate(d);
+    CFRelease(d);
+    for (int i = 0; i < 4; i++) CFRelease(values[i]);
+    if (surface && !IOSurfaceLock(surface, 0, NULL)) {
+        CGColorSpaceRef space = cs_srgb();
+        CGContextRef c = CGBitmapContextCreate(IOSurfaceGetBaseAddress(surface), (size_t)w, (size_t)h, 8,
+                                               IOSurfaceGetBytesPerRow(surface), space,
+                                               (uint32_t)kCGImageByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+        if (c) {
+            CGContextSetBlendMode(c, kCGBlendModeCopy);
+            CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
+            CGContextRelease(c);
+        }
+        CGColorSpaceRelease(space);
+        IOSurfaceUnlock(surface, 0, NULL);
+    }
+    CGImageRelease(image);
+    return surface;
 }

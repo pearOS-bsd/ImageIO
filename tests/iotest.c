@@ -278,8 +278,31 @@ extern CGImageRef CGImageCreateFromIOSurface(IOSurfaceRef, CFDictionaryRef);
 extern CGImageRef CGImageCreateByMatchingToColorSpace(CGImageRef, CGColorSpaceRef);
 extern CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef);
 
+extern const char *CGGetImageIOVersion(void);
+extern CGImageSourceRef CGImageSourceCreateWithFile(CFStringRef, CFDictionaryRef);
+extern IOSurfaceRef CGImageSourceCreateIOSurfaceAtIndex(CGImageSourceRef, size_t, CFDictionaryRef);
+
 static void do_private(void) {
-    const char *types[] = {"public.jpeg", "public.png", "public.tiff", "com.compuserve.gif", "com.microsoft.bmp", "com.apple.icns", "no.such"};
+    printf("version %s\n", CGGetImageIOVersion());
+    {
+        static const char *const files[] = { "fixtures/rgb.png", "fixtures/rgba.png", "fixtures/rgb.jpg" };
+        for (int i = 0; i < 3; i++) {
+            CFStringRef path = CFStringCreateWithCString(NULL, files[i], kCFStringEncodingUTF8);
+            CGImageSourceRef s = CGImageSourceCreateWithFile(path, NULL);
+            IOSurfaceRef f = s ? CGImageSourceCreateIOSurfaceAtIndex(s, 0, NULL) : NULL;
+            printf("file %s source %d surface %d\n", files[i], s != NULL, f != NULL);
+            if (f) {
+                uint32_t t = IOSurfaceGetPixelFormat(f);
+                IOSurfaceLock(f, kIOSurfaceLockReadOnly, NULL);
+                const uint8_t *p = IOSurfaceGetBaseAddress(f);
+                printf("  %zux%zu '%c%c%c%c' element %zu first %02x%02x%02x%02x\n", IOSurfaceGetWidth(f), IOSurfaceGetHeight(f),
+                       t >> 24, t >> 16 & 255, t >> 8 & 255, t & 255, IOSurfaceGetBytesPerElement(f), p[0], p[1], p[2], p[3]);
+                IOSurfaceUnlock(f, kIOSurfaceLockReadOnly, NULL);
+            }
+            CFRelease(path);
+        }
+    }
+    const char *types[] = {"public.jpeg", "public.png", "public.tiff", "com.compuserve.gif", "com.microsoft.bmp", "com.apple.icns", "public.heic", "com.microsoft.ico", "org.webmproject.webp", "no.such"};
     for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
         CFStringRef u = CFStringCreateWithCString(NULL, types[i], kCFStringEncodingUTF8);
         CFArrayRef a = CGImageSourceCopyTypeExtensions(u);

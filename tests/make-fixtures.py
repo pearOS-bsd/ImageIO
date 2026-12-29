@@ -198,3 +198,57 @@ open(path("truncated.png"), "wb").write(open(path("rgb.png"), "rb").read()[:60])
 open(path("truncated.jpg"), "wb").write(open(path("rgb.jpg"), "rb").read()[:500])
 open(path("garbage.bin"), "wb").write(bytes(range(200)))
 open(path("empty.bin"), "wb").write(b"")
+
+# WebP
+picture("RGB", 40, 32).save(path("lossy.webp"), quality=80)
+picture("RGBA", 40, 32).save(path("lossless.webp"), lossless=True)
+picture("RGBA", 40, 32).save(path("alpha.webp"), quality=80)
+picture("RGB", 40, 32).save(path("exif.webp"), quality=80, exif=exif(6))
+w = [picture("RGBA", shift=n * 70) for n in range(3)]
+w[0].save(path("anim.webp"), save_all=True, append_images=w[1:], duration=[100, 20, 300], loop=2, lossless=True)
+# (the HEIC pictures were drawn by us and encoded on a Mac by macOS: there is no HEIC writer here)
+
+
+# ICO: PNG entries, bitmap entries with their masks, and the old 8 and 24 bit ones
+def ico(name, entries):
+    head = struct.pack("<HHH", 0, 1, len(entries))
+    at = 6 + 16 * len(entries)
+    table = body = b""
+    for (side, bits, data) in entries:
+        table += struct.pack("<BBBBHHII", side & 255, side & 255, 0, 0, 1, bits, len(data), at)
+        body += data
+        at += len(data)
+    with open(path(name), "wb") as f:
+        f.write(head + table + body)
+
+
+def dib(side, bits):
+    """A BMP entry: header with twice the height, pixels bottom up, then the one-bit mask."""
+    im = picture("RGBA", side, side)
+    head = struct.pack("<IiiHHIIiiII", 40, side, side * 2, 1, bits, 0, 0, 0, 0, 0, 0)
+    pal = b""
+    rows = b""
+    if bits == 8:
+        q = im.convert("RGB").convert("P", palette=Image.ADAPTIVE, colors=256)
+        p = q.getpalette()
+        p += [0] * (768 - len(p))
+        pal = b"".join(bytes((p[3 * i + 2], p[3 * i + 1], p[3 * i], 0)) for i in range(256))
+    for y in range(side - 1, -1, -1):
+        row = b""
+        for x in range(side):
+            r, g, b, a = im.getpixel((x, y))
+            row += bytes((q.getpixel((x, y)),)) if bits == 8 else bytes((b, g, r, a))[: bits // 8]
+        rows += row + b"\0" * (-len(row) % 4)
+    mask = b""
+    for y in range(side - 1, -1, -1):
+        v = 0
+        for x in range(side):
+            v = v << 1 | (x < 3 and y < 3)
+        size = (side + 31) // 32 * 4
+        mask += (v << (size * 8 - side)).to_bytes(size, "big")
+    return (side, bits, head + pal + rows + mask)
+
+
+ico("png.ico", [(16, 32, png_bytes(picture("RGBA", 16, 16))), (48, 32, png_bytes(picture("RGBA", 48, 48)))])
+ico("bmp.ico", [dib(16, 32), dib(32, 32)])
+ico("old.ico", [dib(16, 8), dib(24, 24)])

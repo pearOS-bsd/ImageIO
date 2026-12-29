@@ -274,7 +274,7 @@ bool icns_write(Buf *out, const Item *items, size_t count) {
         for (size_t k = 4; k < NKINDS - 2 && w == h; k++)
             if (kinds[k].size == w && (kinds[k].scale == scale || w == 1024 || !type)) type = kinds[k].type;
         Buf png = { 0 };
-        Item it = { items[i].image, NULL };
+        Item it = { items[i].image, NULL, NULL };
         ok = type && png_write(&png, &it);
         if (ok) {
             uint32_t len = (uint32_t)png.len + 8;
