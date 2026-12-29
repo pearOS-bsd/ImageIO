@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 # the known differences are in README.md
-FLOOR = {"read": 1215, "meta": 97, "write": 81, "written": 2075, "copy": 47, "private": 56}
+FLOOR = {"read": 1569, "meta": 97, "write": 81, "written": 2075, "copy": 47, "private": 56}
 LOSSY = re.compile(r"\.jpg|garbage")
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -24,7 +24,11 @@ for name, floor in FLOOR.items():
         continue
     for line in text.splitlines()[1:]:
         match = re.match(r"  differs: (\S+) \(\d+ lines, pixel delta (\w+)\)", line)
-        if match and not LOSSY.search(match.group(1)) and match.group(2) != "0":
+        if not match:
+            continue
+        # HEIC: two decoders and two conversions, a level or two apart
+        allowed = 3 if match.group(1).endswith(".heic") else 0
+        if not LOSSY.search(match.group(1)) and (match.group(2) == "missing" or int(match.group(2)) > allowed):
             print("GATE pixels: " + line.strip())
             failed = True
 print("gate " + ("FAILED" if failed else "passed"))

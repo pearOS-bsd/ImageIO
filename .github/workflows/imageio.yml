@@ -3,7 +3,7 @@ name: imageio
 # reads the files ours wrote.  tests/gate.py fails the run when a line that was equal stops being equal.
 on:
   push:
-    paths: ['src/**', 'tools/**', 'tests/**', 'docs/*.tsv', 'build.sh', 'codecs.sh', '.github/workflows/imageio.yml']
+    paths: ['src/**', 'tools/**', 'tests/**', 'docs/*.tsv', 'build.sh', 'upstream/**', 'codecs.sh', '.github/workflows/imageio.yml']
   pull_request:
   workflow_dispatch:
 jobs:
