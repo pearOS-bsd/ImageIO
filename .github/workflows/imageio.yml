@@ -1,0 +1,28 @@
+name: imageio
+# The same test program runs against Apple's ImageIO and against ours (DYLD_FRAMEWORK_PATH); Apple's also
+# reads the files ours wrote.  tests/gate.py fails the run when a line that was equal stops being equal.
+on:
+  push:
+    paths: ['src/**', 'tools/**', 'tests/**', 'docs/*.tsv', 'build.sh', 'codecs.sh', '.github/workflows/imageio.yml']
+  pull_request:
+  workflow_dispatch:
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ARCH=$(uname -m) MINOS=$(sw_vers -productVersion | cut -d. -f1).0 sh build.sh "$RUNNER_TEMP/work"
+      - name: Test against Apple's ImageIO
+        run: sh tests/run.sh "$RUNNER_TEMP/work" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imageio-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/out/**/*.txt
+            ${{ runner.temp }}/work/ImageIO.framework
