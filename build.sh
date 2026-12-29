@@ -28,7 +28,7 @@ $CC -dynamiclib -o "$F/Versions/A/ImageIO" \
 	-install_name /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO \
 	-compatibility_version 1 -current_version 1 -Wl,-exported_symbols_list,"$WORK/gen/exports.txt" \
 	"$WORK"/obj/*.o "$L/libpng.a" "$L/libtiff.a" "$L/libjpeg.a" "$L/libgif.a" -lz -lexpat \
-	-framework CoreFoundation -framework CoreGraphics
+	-framework CoreFoundation -framework CoreGraphics -framework IOSurface
 cp "$WORK/codecs/licences"/* "$F/Versions/A/Resources/Licenses/"
 cp "$HERE/LICENSE" "$F/Versions/A/Resources/Licenses/ImageIO.LICENSE"
 cat > "$F/Versions/A/Resources/Info.plist" <<'END'
