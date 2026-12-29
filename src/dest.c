@@ -84,6 +84,25 @@ static bool direct(CGImageRef img, Raw *r, bool allow16, bool force_rgb) {
     return ok;
 }
 
+bool raw_cmyk(CGImageRef img, Raw *r) {
+    memset(r, 0, sizeof *r);
+    CGColorSpaceRef cs = CGImageGetColorSpace(img);
+    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img), bpr = CGImageGetBytesPerRow(img);
+    if (!cs || CGColorSpaceGetModel(cs) != kCGColorSpaceModelCMYK || CGImageGetDecode(img) || CGImageGetBitsPerComponent(img) != 8 ||
+        CGImageGetBitsPerPixel(img) != 32 || CGImageGetBitmapInfo(img) != kCGImageAlphaNone || !w || !h || w > IIO_MAX_PIXELS / h)
+        return false;
+    CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(img));
+    if (!data) return false;
+    r->data = (size_t)CFDataGetLength(data) >= (h - 1) * bpr + w * 4 ? malloc(w * h * 4) : NULL;
+    for (size_t y = 0; r->data && y < h; y++) memcpy(r->data + y * w * 4, CFDataGetBytePtr(data) + y * bpr, w * 4);
+    CFRelease(data);
+    r->w = w;
+    r->h = h;
+    r->channels = 4;
+    r->depth = 8;
+    return r->data != NULL;
+}
+
 bool raw_from_image(CGImageRef img, Raw *r, bool allow16, bool force_rgb) {
     memset(r, 0, sizeof *r);
     size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
@@ -172,6 +191,7 @@ static void dest_finalize(CFTypeRef cf) {
     for (size_t i = 0; i < d->n; i++) {
         CGImageRelease(d->items[i].image);
         if (d->items[i].props) CFRelease(d->items[i].props);
+        if (d->items[i].xmp) CFRelease(d->items[i].xmp);
     }
     free(d->items);
     if (d->data) CFRelease(d->data);
@@ -274,6 +294,7 @@ static void add(struct CGImageDestination *d, CGImageRef image, CFDictionaryRef 
     merge(p, props);
     d->items[d->n].image = CGImageRetain(image);
     d->items[d->n].props = p;
+    d->items[d->n].xmp = NULL;
     d->n++;
 }
 
@@ -292,9 +313,10 @@ void CGImageDestinationAddImageFromSource(CGImageDestinationRef idst, CGImageSou
 
 void CGImageDestinationAddImageAndMetadata(CGImageDestinationRef idst, CGImageRef image, CGImageMetadataRef metadata,
                                            CFDictionaryRef options) {
-    /* the XMP packet is not embedded yet */
-    (void)metadata;
-    add((struct CGImageDestination *)idst, image, NULL, options);
+    struct CGImageDestination *d = (struct CGImageDestination *)idst;
+    size_t before = d ? d->n : 0;
+    add(d, image, NULL, options);
+    if (d && d->n > before && metadata) d->items[before].xmp = CGImageMetadataCreateXMPData(metadata, NULL);
 }
 
 void CGImageDestinationAddAuxiliaryDataInfo(CGImageDestinationRef idst, CFStringRef type, CFDictionaryRef info) {

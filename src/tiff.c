@@ -245,6 +245,37 @@ static CGImageRef image(Doc *d, size_t index) {
 const Format fmt_tiff = { "public.tiff", sniff, parse, image, NULL };
 
 /* ---- writing */
+static bool has_dict(CFDictionaryRef props, CFStringRef key) {
+    CFTypeRef d = props ? CFDictionaryGetValue(props, key) : NULL;
+    return d && CFGetTypeID(d) == CFDictionaryGetTypeID() && CFDictionaryGetCount(d);
+}
+
+static void put32(uint8_t *p, uint32_t v) {
+    for (int k = 0; k < 4; k++) p[k] = (uint8_t)(v >> 8 * k);
+}
+
+/* append the Exif and GPS directories of picture `index` and point its place holders at them */
+static void append_exif(Buf *out, size_t index, const Item *it, CGImageRef img) {
+    if (out->failed || !(has_dict(it->props, kCGImagePropertyExifDictionary) || has_dict(it->props, kCGImagePropertyGPSDictionary)))
+        return;
+    uint32_t exif_at = 0, gps_at = 0;
+    exif_append(out, it->props, CGImageGetWidth(img), CGImageGetHeight(img), &exif_at, &gps_at);
+    if (out->failed) return;
+    size_t at = le32(out->p + 4);
+    for (size_t i = 0; at && at + 2 <= out->len; i++) {
+        size_t n = le16(out->p + at);
+        if (at + 2 + 12 * n + 4 > out->len) return;
+        if (i == index) {
+            for (size_t k = 0; k < n; k++) {
+                uint8_t *entry = out->p + at + 2 + 12 * k;
+                if (le16(entry) == 0x8769) put32(entry + 8, exif_at);
+                if (le16(entry) == 0x8825) put32(entry + 8, gps_at);
+            }
+            return;
+        }
+        at = le32(out->p + at + 2 + 12 * n);
+    }
+}
 bool tiff_write(Buf *out, const Item *items, size_t count) {
     Io io = { NULL, 0, out, 0 };
     TIFF *t = tiff_open(&io, "w");
@@ -253,8 +284,9 @@ bool tiff_write(Buf *out, const Item *items, size_t count) {
     for (size_t i = 0; ok && i < count; i++) {
         const Item *it = &items[i];
         Raw r;
-        if (!raw_from_image(it->image, &r, true, false)) { ok = false; break; }
-        bool alpha = r.channels == 2 || r.channels == 4;
+        bool cmyk = raw_cmyk(it->image, &r);
+        if (!cmyk && !raw_from_image(it->image, &r, true, false)) { ok = false; break; }
+        bool alpha = !cmyk && (r.channels == 2 || r.channels == 4);
         CFDictionaryRef s = it->props ? CFDictionaryGetValue(it->props, kCGImagePropertyTIFFDictionary) : NULL;
         double v = 1, orient = 1, xd = 0, yd = 0;
         dict_get_double(s, kCGImagePropertyTIFFCompression, &v);
@@ -267,7 +299,7 @@ bool tiff_write(Buf *out, const Item *items, size_t count) {
         TIFFSetField(t, TIFFTAG_IMAGELENGTH, (uint32_t)r.h);
         TIFFSetField(t, TIFFTAG_BITSPERSAMPLE, r.depth);
         TIFFSetField(t, TIFFTAG_SAMPLESPERPIXEL, r.channels);
-        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, r.channels <= 2 ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB);
+        TIFFSetField(t, TIFFTAG_PHOTOMETRIC, cmyk ? PHOTOMETRIC_SEPARATED : r.channels <= 2 ? PHOTOMETRIC_MINISBLACK : PHOTOMETRIC_RGB);
         TIFFSetField(t, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
         TIFFSetField(t, TIFFTAG_COMPRESSION, comp);
         TIFFSetField(t, TIFFTAG_ORIENTATION, (int)orient);
@@ -296,7 +328,13 @@ bool tiff_write(Buf *out, const Item *items, size_t count) {
             TIFFSetField(t, TIFFTAG_EXTRASAMPLES, 1, &extra);
         }
         bool srgb = false;
-        CFDataRef icc = icc_of(it->image, &srgb);
+        CFDataRef icc = cmyk ? CGColorSpaceCopyICCData(CGImageGetColorSpace(it->image)) : icc_of(it->image, &srgb);
+        if (it->xmp)
+            TIFFSetField(t, TIFFTAG_XMLPACKET, (uint32_t)CFDataGetLength(it->xmp), CFDataGetBytePtr(it->xmp));
+        /* place holders: the {Exif} and {GPS} directories are appended when the file is closed */
+        bool exif = has_dict(it->props, kCGImagePropertyExifDictionary), gps = has_dict(it->props, kCGImagePropertyGPSDictionary);
+        if (exif || gps) TIFFSetField(t, TIFFTAG_EXIFIFD, (uint64_t)0);
+        if (gps) TIFFSetField(t, TIFFTAG_GPSIFD, (uint64_t)0);
         if (icc) TIFFSetField(t, TIFFTAG_ICCPROFILE, (uint32_t)CFDataGetLength(icc), CFDataGetBytePtr(icc));
         size_t row = r.w * (size_t)r.channels * (size_t)r.depth / 8;
         uint8_t *line = malloc(row);
@@ -310,5 +348,6 @@ bool tiff_write(Buf *out, const Item *items, size_t count) {
         if (ok) ok = TIFFWriteDirectory(t);
     }
     TIFFClose(t);
+    for (size_t i = 0; ok && i < count; i++) append_exif(out, i, &items[i], items[i].image);
     return ok && !out->failed;
 }

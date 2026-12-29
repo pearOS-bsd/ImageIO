@@ -164,14 +164,15 @@ const Format fmt_jpeg = { "public.jpeg", sniff, parse, image, NULL };
 /* ---- writing */
 bool jpeg_write(Buf *out, const Item *it, double quality) {
     Raw r;
-    if (!raw_from_image(it->image, &r, false, false)) return false;
+    bool cmyk = raw_cmyk(it->image, &r);
+    if (!cmyk && !raw_from_image(it->image, &r, false, false)) return false;
     bool gray = r.channels <= 2;
-    bool alpha = r.channels == 2 || r.channels == 4;
-    int comps = gray ? 1 : 3;
+    bool alpha = !cmyk && (r.channels == 2 || r.channels == 4);
+    int comps = cmyk ? 4 : gray ? 1 : 3;
     Buf exif = { 0 };
     exif_write(&exif, it->props, r.w, r.h, gray);
     bool srgb = false;
-    CFDataRef icc = icc_of(it->image, &srgb);
+    CFDataRef icc = cmyk ? CGColorSpaceCopyICCData(CGImageGetColorSpace(it->image)) : icc_of(it->image, &srgb);
     struct jpeg_compress_struct c;
     Err err = { .damaged = false };
     unsigned char *mem = NULL;
@@ -187,7 +188,7 @@ bool jpeg_write(Buf *out, const Item *it, double quality) {
         c.image_width = (JDIMENSION)r.w;
         c.image_height = (JDIMENSION)r.h;
         c.input_components = comps;
-        c.in_color_space = gray ? JCS_GRAYSCALE : JCS_RGB;
+        c.in_color_space = cmyk ? JCS_CMYK : gray ? JCS_GRAYSCALE : JCS_RGB;
         jpeg_set_defaults(&c);
         jpeg_set_quality(&c, quality < 0 ? 80 : (int)(quality * 100 + 0.5), TRUE);
         double dx = 72, dy = 72;
@@ -204,6 +205,14 @@ bool jpeg_write(Buf *out, const Item *it, double quality) {
             jpeg_write_marker(&c, JPEG_APP0 + 1, m.p, (unsigned)m.len);
             free(m.p);
         }
+        if (it->xmp) {
+            static const char id[] = "http://ns.adobe.com/xap/1.0/";
+            Buf m = { 0 };
+            buf_add(&m, id, sizeof id);
+            buf_add(&m, CFDataGetBytePtr(it->xmp), (size_t)CFDataGetLength(it->xmp));
+            if (!m.failed && m.len < 65500) jpeg_write_marker(&c, JPEG_APP0 + 1, m.p, (unsigned)m.len);
+            free(m.p);
+        }
         if (icc && !srgb && !gray) jpeg_write_icc_profile(&c, CFDataGetBytePtr(icc), (unsigned)CFDataGetLength(icc));
         row = malloc(r.w * (size_t)comps);
         if (!row) longjmp(err.jump, 1);
@@ -213,7 +222,8 @@ bool jpeg_write(Buf *out, const Item *it, double quality) {
                 unsigned a = alpha ? in[r.channels - 1] : 255;
                 /* no alpha in JPEG: transparent parts become white */
                 for (int k = 0; k < comps; k++)
-                    row[x * (size_t)comps + (size_t)k] = (uint8_t)((in[k] * a + 255 * (255 - a) + 127) / 255);
+                    row[x * (size_t)comps + (size_t)k] = cmyk ? (uint8_t)(255 - in[k])   /* Adobe: inverted */
+                                                              : (uint8_t)((in[k] * a + 255 * (255 - a) + 127) / 255);
             }
             JSAMPROW rp = (JSAMPROW)row;
             jpeg_write_scanlines(&c, &rp, 1);
