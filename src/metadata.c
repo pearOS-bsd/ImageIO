@@ -218,7 +218,7 @@ CGMutableImageMetadataRef CGImageMetadataCreateMutableCopy(CGImageMetadataRef me
 
 CFArrayRef CGImageMetadataCopyTags(CGImageMetadataRef metadata) {
     Meta *m = (Meta *)metadata;
-    if (!m || !CFArrayGetCount(m->tags)) return NULL;
+    if (!m) return NULL;
     return CFArrayCreateCopy(NULL, m->tags);
 }
 
@@ -319,13 +319,12 @@ bool CGImageMetadataRegisterNamespaceForPrefix(CGMutableImageMetadataRef metadat
     Meta *m = (Meta *)metadata;
     if (err) *err = NULL;
     CFStringRef old = m && prefix ? CFDictionaryGetValue(m->spaces, prefix) : NULL;
-    if (!m || !xmlns || !prefix || (old && !CFEqual(old, xmlns))) {
-        if (err)
-            *err = CFErrorCreate(NULL, CFSTR("kCFErrorDomainCGImageMetadata"),
-                                 old ? kCGImageMetadataErrorPrefixConflict : kCGImageMetadataErrorBadArgument, NULL);
+    if (!m || !xmlns || !prefix) {
+        if (err) *err = CFErrorCreate(NULL, CFSTR("kCFErrorDomainCGImageMetadata"), kCGImageMetadataErrorBadArgument, NULL);
         return false;
     }
-    CFDictionarySetValue(m->spaces, prefix, xmlns);
+    /* a prefix already taken: macOS answers true and the first namespace stays */
+    if (!old) CFDictionarySetValue(m->spaces, prefix, xmlns);
     return true;
 }
 
@@ -415,7 +414,9 @@ static bool enumerate(CFArrayRef list, CFStringRef path, bool array, bool recurs
     for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
         Tag *t = (Tag *)CFArrayGetValueAtIndex(list, i);
         CFStringRef p;
-        if (array) p = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@[%ld]"), path, (long)i);
+        /* the items of a text in several languages are named by language; we keep only the default one */
+        if (array && CFEqual(t->name, CFSTR("[x-default]"))) p = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@[x-default]"), path);
+        else if (array) p = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@[%ld]"), path, (long)i);
         else if (path) p = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@.%@:%@"), path, t->prefix, t->name);
         else p = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@:%@"), t->prefix, t->name);
         bool more = block(p, (CGImageMetadataTagRef)t);
@@ -525,7 +526,28 @@ static void put_text(Buf *b, CFTypeRef v) {
 
 static void put_body(Buf *b, const Tag *t);
 
+/* XMP keeps these three as text in several languages: a plain string is written as the default one */
+static bool language_text(const Tag *t) {
+    if (!t->value || !t->prefix || CFGetTypeID(t->value) != CFStringGetTypeID()) return false;
+    return (CFEqual(t->prefix, CFSTR("exif")) && CFEqual(t->name, CFSTR("UserComment"))) ||
+           (CFEqual(t->prefix, CFSTR("dc")) && (CFEqual(t->name, CFSTR("title")) || CFEqual(t->name, CFSTR("description"))));
+}
+
 static void put_tag(Buf *b, const Tag *t) {
+    if (language_text(t)) {
+        put(b, "<");
+        put_text(b, t->prefix);
+        put(b, ":");
+        put_text(b, t->name);
+        put(b, ">\n<rdf:Alt>\n<rdf:li xml:lang=\"x-default\">");
+        put_text(b, t->value);
+        put(b, "</rdf:li>\n</rdf:Alt>\n</");
+        put_text(b, t->prefix);
+        put(b, ":");
+        put_text(b, t->name);
+        put(b, ">\n");
+        return;
+    }
     put(b, "<");
     put_text(b, t->prefix);
     put(b, ":");
@@ -678,7 +700,13 @@ static void start(void *user, const XML_Char *name, const XML_Char **atts) {
     }
     for (int i = 0; t && atts[i]; i += 2) {
         if (!strncmp(atts[i], "http://www.w3.org/XML/1998/namespace|lang", 40) && top)
+        {
             top->type = kCGImageMetadataTypeAlternateText;
+            if (!strcmp(atts[i + 1], "x-default")) {
+                CFRelease(t->name);
+                t->name = CFSTR("[x-default]");
+            }
+        }
         if (!strncmp(atts[i], RDF "|parseType", strlen(RDF) + 10)) t->type = kCGImageMetadataTypeStructure;
     }
     if (!t || x->depth >= DEPTH) {
