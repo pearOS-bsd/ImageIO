@@ -2,7 +2,7 @@
 
 ImageIO.framework for pearOS: image decoding, encoding, properties and metadata, with Apple's API and install name.
 
-**Status: first pass, not installed by the image.**  Reading, writing and metadata of PNG (and APNG), JPEG, TIFF, GIF, BMP and icns work.  It cannot replace Apple's framework of the dyld cache yet: 267 private functions are stubs that answer 0.
+**Status: not installed by the image.**  Reading, writing and metadata of PNG (and APNG), JPEG, TIFF, GIF, BMP and icns work, and Apple's `sips` converts, resizes, crops, pads, rotates and flips through it.  It cannot replace Apple's framework of the dyld cache for the desktop: no HEIC (13 of macOS's desktop pictures), RAW, WebP or PDF, and 262 private functions, 51 of them imported by someone, are stubs that answer 0.
 
 ## Build and test (macOS)
 
@@ -19,18 +19,25 @@ The same Mac-built programs give the same numbers under darwinator on FreeBSD 14
 
 | Test | Equal lines | Equal pixel rows |
 |---|---|---|
-| reading the fixtures | 1219 of 1227 | 774 of 943 (815 within 3 of 255) |
-| metadata | 44 of 45 | - |
+| reading the fixtures | 1219 of 1227 | 775 of 943 (918 within 3 of 255) |
+| metadata, XMP written and read | 97 of 101 | - |
 | writing (answers) | 81 of 115 | - |
-| reading back what we wrote | 2051 of 2222 | 553 of 1429 |
+| reading back what we wrote | 2079 of 2221 | 548 of 1429 (842 within 3 of 255) |
+| `CGImageCreateCopyWithParameters` | 47 of 48 | 119 of 119 |
+| scaling, colour matching, IOSurface images | 56 of 58 | 22 of 32 (differences up to 15 of 255) |
 | misc (type lists and helpers) | 38 of 112 | 17 of 17 |
+
+## What was measured
+
+- JPEG: AppleJPEG upsamples chroma inside each 8x8 block; libjpeg-turbo takes the neighbour from the next block.  `jpeg.c` does it Apple's way (largest difference on the fixtures 78 before, 3 after; 10 on the progressive one).
+- JPEG quality: Apple's 0 to 1 scale was mapped to libjpeg's by the quantization tables of its files; no quality asked is 0.75; only 1.0 keeps full chroma.
+- Thumbnails: CoreGraphics' high quality gives Apple's pixels up to a reduction by 2; past that no method tried does.
 
 ## Known differences
 
-- `CGImageCreateCopyWithParameters` and other private functions are stubs: Apple's `sips` reads through our framework but cannot convert or resize.
-- JPEG pixels differ (libjpeg-turbo, Apple has AppleJPEG); thumbnails are resampled differently.
-- CMYK is written as RGB.  No Exif in written TIFF.  Animated GIF orientation, canvas and quantization differ.
-- `CGImageDestinationAddImageAndMetadata` does not embed XMP.  No auxiliary data (depth, gain maps).
+- The stubs above, `CGImageCreateThumb`, `CGImageCreateCopyWithAlphaInfo` and `CGImageSourceCreateWithFile` among them.
+- CMYK stays CMYK in JPEG and TIFF only.  Animated GIF orientation, canvas and quantization differ.
+- Metadata is not turned into Exif/TIFF fields when written with `CGImageDestinationAddImageAndMetadata` (the XMP packet is embedded).  No auxiliary data (depth, gain maps).
 - No HEIC, WebP, JPEG 2000, RAW or ICO; the type lists name only what we decode.
 
 ## Licences

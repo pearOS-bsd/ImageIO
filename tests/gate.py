@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 # the known differences are in README.md
-FLOOR = {"read": 1215, "meta": 44, "write": 81, "written": 2040}
+FLOOR = {"read": 1215, "meta": 97, "write": 81, "written": 2075, "copy": 47, "private": 56}
 LOSSY = re.compile(r"\.jpg|garbage")
 
 here = os.path.dirname(os.path.abspath(__file__))

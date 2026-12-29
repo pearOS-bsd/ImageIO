@@ -6,6 +6,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
+#include <IOSurface/IOSurface.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,6 +170,42 @@ static const struct { const char *ext; const char *type; } kinds[] = {
     { "icns", "com.apple.icns" }, { "bmp", "com.microsoft.bmp" },
 };
 
+/* private: resize, crop, rotate and pad, as sips does them */
+extern CGImageRef CGImageCreateCopyWithParameters(CGImageRef, CGColorRef, CGAffineTransform, size_t, size_t, size_t, size_t, size_t,
+                                                  CGColorSpaceRef, uint32_t, bool, CGColorRenderingIntent, CGInterpolationQuality,
+                                                  bool);
+
+static void do_copy(const char *path) {
+    CFDataRef d = slurp(path);
+    CGImageSourceRef s = CGImageSourceCreateWithData(d, NULL);
+    CGImageRef img = s ? CGImageSourceCreateImageAtIndex(s, 0, NULL) : NULL;
+    printf("== %s\n", base(path));
+    if (!img) { printf("image NULL\n"); return; }
+    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img), bpc = CGImageGetBitsPerComponent(img);
+    uint32_t info = CGImageGetBitmapInfo(img);
+    bool opaque = CGImageGetAlphaInfo(img) == kCGImageAlphaNone || CGImageGetAlphaInfo(img) == kCGImageAlphaNoneSkipLast;
+    CGColorSpaceRef cs = CGImageGetColorSpace(img);
+    bool gray = CGColorSpaceGetNumberOfComponents(cs) == 1;
+    size_t bpp = gray ? bpc : (opaque ? 3 : 4) * bpc;
+    uint32_t want = opaque ? 0 : (uint32_t)kCGImageAlphaPremultipliedLast;
+    CGColorRef red = CGColorCreateGenericRGB(1, 0, 0, 1);
+    struct { const char *name; CGAffineTransform t; size_t w, h; CGColorRef fill; } cases[] = {
+        {"same", CGAffineTransformIdentity, w, h, NULL},
+        {"turn", CGAffineTransformMake(0, -1, 1, 0, 0, (CGFloat)w), h, w, NULL},
+        {"flip", CGAffineTransformMake(-1, 0, 0, 1, (CGFloat)w, 0), w, h, NULL},
+        {"crop", CGAffineTransformMake(1, 0, 0, 1, -4, -3), 6, 8, NULL},
+        {"pad", CGAffineTransformMake(1, 0, 0, 1, 3, 6), w + 7, h + 13, red},
+        {"half", CGAffineTransformMakeScale(0.5, 0.5), w / 2, h / 2, NULL},
+        {"twice", CGAffineTransformMakeScale(2, 2), w * 2, h * 2, NULL},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CGImageRef copy = CGImageCreateCopyWithParameters(img, cases[i].fill, cases[i].t, cases[i].w, cases[i].h, bpc, bpp,
+                                                          (cases[i].w * bpp + 7) / 8, cs, want, true, kCGRenderingIntentDefault,
+                                                          kCGInterpolationDefault, false);
+        image(cases[i].name, copy);
+    }
+}
+
 static void do_write(const char *dir, const char *path) {
     CFDataRef d = slurp(path);
     CGImageSourceRef s = CGImageSourceCreateWithData(d, NULL);
@@ -235,6 +272,55 @@ static void typelist(const char *label, CFArrayRef a) {
     CFRelease(a);
 }
 
+/* private calls of macOS's programs */
+extern CGImageRef CGImageCreateByScaling(CGImageRef, size_t, size_t, int);
+extern CGImageRef CGImageCreateFromIOSurface(IOSurfaceRef, CFDictionaryRef);
+extern CGImageRef CGImageCreateByMatchingToColorSpace(CGImageRef, CGColorSpaceRef);
+extern CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef);
+
+static void do_private(void) {
+    const char *types[] = {"public.jpeg", "public.png", "public.tiff", "com.compuserve.gif", "com.microsoft.bmp", "com.apple.icns", "no.such"};
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
+        CFStringRef u = CFStringCreateWithCString(NULL, types[i], kCFStringEncodingUTF8);
+        CFArrayRef a = CGImageSourceCopyTypeExtensions(u);
+        typelist(types[i], a);
+    }
+    uint32_t infos[] = {kCGImageAlphaPremultipliedLast, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little,
+                        kCGImageAlphaNoneSkipLast, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little};
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB), p3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3),
+                    gray = CGColorSpaceCreateWithName(kCGColorSpaceGenericGrayGamma2_2);
+    for (int i = 0; i < 4; i++) {
+        CGContextRef c = CGBitmapContextCreate(NULL, 20, 10, 8, 0, srgb, infos[i]);
+        CGContextSetRGBFillColor(c, 1, 0.5, 0.25, 0.5);
+        CGContextFillRect(c, CGRectMake(0, 0, 10, 10));
+        CGImageRef img = CGBitmapContextCreateImage(c);
+        image("scale", CGImageCreateByScaling(img, 7, 5, 0));
+        image("grow", CGImageCreateByScaling(img, 40, 20, 0));
+        image("p3", CGImageCreateByMatchingToColorSpace(img, p3));
+        image("gray", CGImageCreateByMatchingToColorSpace(img, gray));
+        image("same", CGImageCreateByMatchingToColorSpace(img, srgb));
+        CGImageRelease(img);
+        CGContextRelease(c);
+    }
+    static const uint32_t formats[] = {'BGRA', 'RGBA', 'L008', 'ARGB'};
+    for (size_t i = 0; i < 4; i++) {
+        int w = 6, h = 4, bpe = formats[i] == 'L008' ? 1 : 4;
+        CFNumberRef n[4] = {CFNumberCreate(NULL, kCFNumberIntType, &w), CFNumberCreate(NULL, kCFNumberIntType, &h),
+                            CFNumberCreate(NULL, kCFNumberIntType, &bpe), CFNumberCreate(NULL, kCFNumberSInt32Type, &formats[i])};
+        const void *k[] = {kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement, kIOSurfacePixelFormat};
+        CFDictionaryRef d = CFDictionaryCreate(NULL, k, (const void **)n, 4, &kCFTypeDictionaryKeyCallBacks,
+                                               &kCFTypeDictionaryValueCallBacks);
+        IOSurfaceRef s = IOSurfaceCreate(d);
+        printf("== surface %zu %d\n", i, s != NULL);
+        if (!s) continue;
+        IOSurfaceLock(s, 0, NULL);
+        uint8_t *p = IOSurfaceGetBaseAddress(s);
+        for (size_t x = 0; x < IOSurfaceGetBytesPerRow(s) * 4; x++) p[x] = (uint8_t)(x * 3);
+        IOSurfaceUnlock(s, 0, NULL);
+        image("surface", CGImageCreateFromIOSurface(s, NULL));
+    }
+}
+
 static void do_misc(void) {
     typelist("source-types", CGImageSourceCopyTypeIdentifiers());
     typelist("destination-types", CGImageDestinationCopyTypeIdentifiers());
@@ -284,6 +370,10 @@ int main(int argc, char **argv) {
         for (int i = 2; i < argc; i++) do_read(argv[i]);
     else if (strcmp(argv[1], "write") == 0 && argc > 2)
         for (int i = 3; i < argc; i++) do_write(argv[2], argv[i]);
+    else if (strcmp(argv[1], "copy") == 0)
+        for (int i = 2; i < argc; i++) do_copy(argv[i]);
+    else if (strcmp(argv[1], "private") == 0)
+        do_private();
     else if (strcmp(argv[1], "misc") == 0)
         do_misc();
     return 0;

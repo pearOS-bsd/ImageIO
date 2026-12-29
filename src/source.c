@@ -273,7 +273,8 @@ static CGImageRef thumbnail_of(CGImageRef img, size_t max, int orientation) {
     default: break;
     }
     CGContextConcatCTM(c, t);
-    CGContextSetInterpolationQuality(c, kCGInterpolationMedium);
+    /* up to a reduction by 2 macOS's pixels are those of CoreGraphics' high quality; past that Medium is the closest */
+    CGContextSetInterpolationQuality(c, w * 2 >= sw && h * 2 >= sh ? kCGInterpolationHigh : kCGInterpolationMedium);
     CGContextDrawImage(c, CGRectMake(0, 0, fw, fh), img);
     CGImageRef out = CGBitmapContextCreateImage(c);
     CGContextRelease(c);
@@ -334,7 +335,42 @@ CGImageMetadataRef CGImageSourceCopyMetadataAtIndex(CGImageSourceRef isrc, size_
     (void)options;
     struct CGImageSource *s = (struct CGImageSource *)isrc;
     if (!s || !s->parsed || index >= s->doc.count) return NULL;
-    return metadata_from_properties(s->doc.props[index]);
+    CGImageMetadataRef m = metadata_from_properties(s->doc.props[index]);
+    /* a packet of the file (APP1, iTXt or tag 700, all stored plain) adds its tags */
+    if (index || s->doc.count != 1) return m;
+    const uint8_t *from = memmem(s->doc.data, s->doc.len, "<x:xmpmeta", 10);
+    const uint8_t *to = from ? memmem(from, s->doc.len - (size_t)(from - s->doc.data), "</x:xmpmeta>", 12) : NULL;
+    if (!to) return m;
+    CFDataRef packet = CFDataCreate(NULL, from, to + 12 - from);
+    CGImageMetadataRef x = packet ? CGImageMetadataCreateFromXMPData(packet) : NULL;
+    if (packet) CFRelease(packet);
+    if (!x) return m;
+    CGMutableImageMetadataRef both = m ? CGImageMetadataCreateMutableCopy(m) : CGImageMetadataCreateMutable();
+    CFArrayRef tags = CGImageMetadataCopyTags(x);
+    for (CFIndex i = 0; both && tags && i < CFArrayGetCount(tags); i++) {
+        CGImageMetadataTagRef t = (CGImageMetadataTagRef)CFArrayGetValueAtIndex(tags, i);
+        CFStringRef prefix = CGImageMetadataTagCopyPrefix(t), name = CGImageMetadataTagCopyName(t),
+                    ns = CGImageMetadataTagCopyNamespace(t);
+        CFStringRef path = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@:%@"), prefix, name);
+        CGImageMetadataRegisterNamespaceForPrefix(both, ns, prefix, NULL);
+        CFStringRef comment = CFEqual(path, CFSTR("exif:UserComment")) && CGImageMetadataTagGetType(t) == kCGImageMetadataTypeAlternateText
+                                  ? CGImageMetadataCopyStringValueWithPath(x, NULL, CFSTR("exif:UserComment[x-default]"))
+                                  : NULL;
+        if (comment) {
+            CGImageMetadataSetValueWithPath(both, NULL, path, comment);
+            CFRelease(comment);
+        } else {
+            CGImageMetadataSetTagWithPath(both, NULL, path, t);
+        }
+        CFRelease(path);
+        CFRelease(prefix);
+        CFRelease(name);
+        CFRelease(ns);
+    }
+    if (tags) CFRelease(tags);
+    CFRelease(x);
+    if (m) CFRelease(m);
+    return both;
 }
 
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {

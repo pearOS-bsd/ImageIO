@@ -459,6 +459,7 @@ bool png_write(Buf *out, const Item *it) {
     if (!raw_from_image(it->image, &r, true, false)) return false;
     bool srgb = false;
     CFDataRef icc = icc_of(it->image, &srgb);
+    if (space && CGColorSpaceGetModel(space) == kCGColorSpaceModelCMYK) srgb = true;   /* converted to sRGB */
     Buf exif = { 0 };
     exif_write(&exif, it->props, r.w, r.h, r.channels <= 2);
     png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, fail, quiet);
@@ -479,6 +480,14 @@ bool png_write(Buf *out, const Item *it) {
             png_set_pHYs(png, info, (png_uint_32)(dx / 0.0254 + 0.5), (png_uint_32)(dy / 0.0254 + 0.5),
                          PNG_RESOLUTION_METER);
         if (exif.len) png_set_eXIf_1(png, info, (png_uint_32)exif.len, exif.p);
+        if (it->xmp) {
+            Buf text = { 0 };
+            buf_add(&text, CFDataGetBytePtr(it->xmp), (size_t)CFDataGetLength(it->xmp));
+            buf_add(&text, "", 1);
+            png_text t = { .compression = PNG_ITXT_COMPRESSION_NONE, .key = (png_charp)"XML:com.adobe.xmp", .text = (png_charp)text.p };
+            if (!text.failed) png_set_text(png, info, &t, 1);   /* libpng copies it */
+            free(text.p);
+        }
         png_write_info(png, info);
         if (r.depth == 16) png_set_swap(png);
         size_t row = r.w * (size_t)r.channels * (size_t)r.depth / 8;

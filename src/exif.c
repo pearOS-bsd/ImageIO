@@ -318,9 +318,8 @@ static void emit(Buf *out, Ifd *ifd) {
     free(data.p);
 }
 
-void exif_write(Buf *out, CFDictionaryRef props, size_t w, size_t h, bool gray) {
-    Ifd *ifd = calloc(3, sizeof *ifd);
-    if (!ifd) return;
+/* the fields of the three directories from the image properties */
+static void collect(Ifd *ifd, CFDictionaryRef props) {
     CFStringRef names[3] = { kCGImagePropertyTIFFDictionary, kCGImagePropertyExifDictionary, kCGImagePropertyGPSDictionary };
     CFTypeRef orientation = props ? CFDictionaryGetValue(props, kCGImagePropertyOrientation) : NULL;
     for (size_t k = 0; props && k < NTAGS; k++) {
@@ -331,6 +330,31 @@ void exif_write(Buf *out, CFDictionaryRef props, size_t w, size_t h, bool gray) 
         if (tags[k].ifd == EXIF && (tags[k].tag == 0xa002 || tags[k].tag == 0xa003)) v = NULL;
         if (v) field(&ifd[tags[k].ifd], &tags[k], v);
     }
+}
+
+void exif_append(Buf *out, CFDictionaryRef props, size_t w, size_t h, uint32_t *exif_at, uint32_t *gps_at) {
+    Ifd *ifd = calloc(3, sizeof *ifd);
+    if (!ifd) return;
+    collect(ifd, props);
+    for (int i = 0; i < ifd[IFD0].n; i++) free(ifd[IFD0].f[i].data.p);   /* the TIFF writer has its own */
+    number_field(&ifd[EXIF], 0xa002, 4, (uint32_t)w);
+    number_field(&ifd[EXIF], 0xa003, 4, (uint32_t)h);
+    bool gps = ifd[GPS].n > 0;
+    if (out->len & 1) buf_add(out, "", 1);
+    *exif_at = (uint32_t)out->len;
+    emit(out, &ifd[EXIF]);
+    if (gps) {
+        if (out->len & 1) buf_add(out, "", 1);
+        *gps_at = (uint32_t)out->len;
+        emit(out, &ifd[GPS]);
+    }
+    free(ifd);
+}
+
+void exif_write(Buf *out, CFDictionaryRef props, size_t w, size_t h, bool gray) {
+    Ifd *ifd = calloc(3, sizeof *ifd);
+    if (!ifd) return;
+    collect(ifd, props);
     static const Tag color = { EXIF, 0xa001, 3, AUTO, NULL };
     bool have_color = false;
     for (int i = 0; i < ifd[EXIF].n; i++) have_color |= ifd[EXIF].f[i].tag == color.tag;

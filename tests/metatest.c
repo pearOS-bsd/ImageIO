@@ -1,5 +1,6 @@
 /* CGImageMetadata against Apple's: tags, paths, enumeration, XMP read back.  BSD-2-Clause. */
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,6 +68,21 @@ int main(void) {
     printf("xmp %d\n", xmp != NULL);
     dump("read-back", CGImageMetadataCreateFromXMPData(xmp));
     dump("bad-xmp", CGImageMetadataCreateFromXMPData(CFDataCreate(NULL, (const UInt8 *)"<a>", 3)));
+    CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(NULL, 4, 3, 8, 16, rgb, (uint32_t)kCGImageAlphaNoneSkipLast);
+    CGImageRef img = CGBitmapContextCreateImage(c);
+    const char *const types[] = { "public.jpeg", "public.png", "public.tiff" };
+    for (int i = 0; i < 3; i++) {
+        CFStringRef type = CFStringCreateWithCString(NULL, types[i], kCFStringEncodingUTF8);
+        CFMutableDataRef file = CFDataCreateMutable(NULL, 0);
+        CGImageDestinationRef d = CGImageDestinationCreateWithData(file, type, 1, NULL);
+        CGImageDestinationAddImageAndMetadata(d, img, m, NULL);
+        printf("== %s finalize %d\n", types[i], CGImageDestinationFinalize(d));
+        CGImageSourceRef s = CGImageSourceCreateWithData(file, NULL);
+        CGImageMetadataRef back = CGImageSourceCopyMetadataAtIndex(s, 0, NULL);
+        dump("file", back);
+        if (back) tag("mark", CGImageMetadataCopyTagWithPath(back, NULL, CFSTR("iio:hasXMP")));
+    }
     printf("remove %d\n", CGImageMetadataRemoveTagWithPath(m, NULL, CFSTR("tiff:Make")));
     printf("remove-again %d\n", CGImageMetadataRemoveTagWithPath(m, NULL, CFSTR("tiff:Make")));
     return 0;

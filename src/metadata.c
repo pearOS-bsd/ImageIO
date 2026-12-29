@@ -483,6 +483,19 @@ bool CGImageMetadataSetValueMatchingImageProperty(CGMutableImageMetadataRef meta
     return ok;
 }
 
+/* the tags of a file carry text: numbers are written out, in arrays too */
+static CFTypeRef as_text(CFTypeRef v) {
+    if (CFGetTypeID(v) == CFNumberGetTypeID()) return CFStringCreateWithFormat(NULL, NULL, CFSTR("%@"), v);
+    if (CFGetTypeID(v) != CFArrayGetTypeID()) return CFRetain(v);
+    CFMutableArrayRef a = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    for (CFIndex i = 0; i < CFArrayGetCount(v); i++) {
+        CFTypeRef item = as_text(CFArrayGetValueAtIndex(v, i));
+        CFArrayAppendValue(a, item);
+        CFRelease(item);
+    }
+    return a;
+}
+
 CGImageMetadataRef metadata_from_properties(CFDictionaryRef props) {
     Meta *m = meta_new();
     const CFStringRef dicts[] = { kCGImagePropertyTIFFDictionary, kCGImagePropertyExifDictionary,
@@ -493,7 +506,11 @@ CGImageMetadataRef metadata_from_properties(CFDictionaryRef props) {
         CFIndex n = CFDictionaryGetCount(d);
         const void **keys = malloc(sizeof *keys * (size_t)(2 * n + 1)), **vals = keys + n;
         CFDictionaryGetKeysAndValues(d, keys, vals);
-        for (CFIndex k = 0; k < n; k++) CGImageMetadataSetValueMatchingImageProperty(m, dicts[i], keys[k], vals[k]);
+        for (CFIndex k = 0; k < n; k++) {
+            CFTypeRef text = as_text(vals[k]);
+            CGImageMetadataSetValueMatchingImageProperty(m, dicts[i], keys[k], text);
+            CFRelease(text);
+        }
         free(keys);
     }
     if (!CFArrayGetCount(m->tags)) {
@@ -534,6 +551,7 @@ static bool language_text(const Tag *t) {
 }
 
 static void put_tag(Buf *b, const Tag *t) {
+    if (t->prefix && CFEqual(t->prefix, CFSTR("iio"))) return;
     if (language_text(t)) {
         put(b, "<");
         put_text(b, t->prefix);
@@ -762,5 +780,8 @@ CGImageMetadataRef CGImageMetadataCreateFromXMPData(CFDataRef data) {
         CFRelease(x.m);
         return NULL;
     }
+    /* macOS marks what came out of a packet; the mark itself is never written */
+    CGImageMetadataRegisterNamespaceForPrefix(x.m, CFSTR("http://ns.apple.com/ImageIO/1.0/"), CFSTR("iio"), NULL);
+    CGImageMetadataSetValueWithPath(x.m, NULL, CFSTR("iio:hasXMP"), CFSTR("True"));
     return x.m;
 }

@@ -82,6 +82,8 @@ IIO_HIDDEN bool exif_read(const uint8_t *p, size_t n, CFMutableDictionaryRef pro
 IIO_HIDDEN void exif_thumbnail(const uint8_t *p, size_t n, const uint8_t **jpeg, size_t *len);
 /* props: the image properties ({TIFF}, {Exif}, {GPS}, Orientation, DPI); w, h: the size written */
 IIO_HIDDEN void exif_write(Buf *out, CFDictionaryRef props, size_t w, size_t h, bool gray);
+/* only the Exif and GPS directories, at the end of a little-endian TIFF file held by `out` */
+IIO_HIDDEN void exif_append(Buf *out, CFDictionaryRef props, size_t w, size_t h, uint32_t *exif_at, uint32_t *gps_at);
 
 /* ---- pixels of a CGImage for the writers: straight (not premultiplied) alpha, big enough for every format */
 typedef struct {
@@ -96,7 +98,10 @@ IIO_HIDDEN void raw_orient(Raw *r, int orientation);
 typedef struct {
     CGImageRef image;
     CFDictionaryRef props;   /* may be NULL */
+    CFDataRef xmp;           /* may be NULL: the packet of CGImageDestinationAddImageAndMetadata */
 } Item;
+/* CMYK pictures stay CMYK in JPEG and TIFF: 4 samples of 8 bits, 0 = no ink */
+IIO_HIDDEN bool raw_cmyk(CGImageRef img, Raw *r);
 IIO_HIDDEN bool png_write(Buf *out, const Item *it);
 IIO_HIDDEN bool jpeg_write(Buf *out, const Item *it, double quality);
 IIO_HIDDEN bool tiff_write(Buf *out, const Item *items, size_t count);
