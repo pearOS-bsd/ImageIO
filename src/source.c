@@ -12,7 +12,7 @@ struct CGImageSource {
     Doc doc;
 };
 
-static const Format *const formats[] = { &fmt_png, &fmt_jpeg, &fmt_gif, &fmt_tiff, &fmt_icns, &fmt_bmp };
+static const Format *const formats[] = { &fmt_png, &fmt_jpeg, &fmt_gif, &fmt_tiff, &fmt_icns, &fmt_bmp, &fmt_heic };
 #define NFORMATS (sizeof formats / sizeof *formats)
 
 static CFArrayRef allowed;   /* CGImageSourceSetAllowableTypes */
@@ -310,6 +310,10 @@ CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef isrc, size_t ind
             at += 2 + len;
         }
     }
+    /* a HEIC has a thumbnail only when one is asked to be made */
+    if (!img && s->doc.fmt == &fmt_heic && !option_true(options, kCGImageSourceCreateThumbnailFromImageAlways) &&
+        !option_true(options, kCGImageSourceCreateThumbnailFromImageIfAbsent))
+        return NULL;
     if (!img) img = s->doc.fmt->image(&s->doc, index);
     if (!img) return NULL;
     CGImageRef out = thumbnail_of(img, max > 0 ? (size_t)max : 0, (int)orientation);
@@ -376,7 +380,7 @@ CGImageMetadataRef CGImageSourceCopyMetadataAtIndex(CGImageSourceRef isrc, size_
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {
     CFMutableArrayRef a = CFArrayCreateMutable(NULL, NFORMATS, &kCFTypeArrayCallBacks);
     static const char *const order[] = { "public.jpeg", "public.png", "com.compuserve.gif", "public.tiff",
-                                         "com.microsoft.bmp", "com.apple.icns" };
+                                         "com.microsoft.bmp", "com.apple.icns", "public.heic" };
     for (size_t i = 0; i < sizeof order / sizeof *order; i++) {
         CFStringRef u = CFStringCreateWithCString(NULL, order[i], kCFStringEncodingUTF8);
         CFArrayAppendValue(a, u);

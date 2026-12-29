@@ -69,7 +69,7 @@ struct Doc {
 };
 IIO_HIDDEN bool doc_frames(Doc *d, size_t count);  /* allocate props[count] */
 
-IIO_HIDDEN extern const Format fmt_png, fmt_jpeg, fmt_gif, fmt_tiff, fmt_bmp, fmt_icns;
+IIO_HIDDEN extern const Format fmt_png, fmt_jpeg, fmt_gif, fmt_tiff, fmt_bmp, fmt_icns, fmt_heic;
 
 IIO_HIDDEN CGImageRef png_decode(const uint8_t *p, size_t n);
 IIO_HIDDEN bool png_props(const uint8_t *p, size_t n, CFMutableDictionaryRef props);
