@@ -41,6 +41,8 @@ fetch png https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.50.tar.gz \
 	71158e53cfdf2877bc99bcab33641d78df3f48e6e0daad030afe9cb8c031aa46
 fetch tiff https://download.osgeo.org/libtiff/tiff-4.7.0.tar.gz \
 	67160e3457365ab96c5b3286a0903aa6e78bdc44c4bc737d2e486bcecb6ba976
+fetch webp https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz \
+	7d6fab70cf844bf6769077bd5d7a74893f8ffd4dfb42861745750c63c2a5c92c
 fetch gif https://sourceforge.net/projects/giflib/files/giflib-5.2.2.tar.gz/download \
 	be7ffbd057cadebe2aa144542fd90c6838c6a083b5e8a9048b8ee3b66b29d5fb
 
@@ -154,4 +156,14 @@ G=$OUT/src/gif
 cp "$G/gif_lib.h" "$OUT/include/"
 compile gif "$G" "-I$G" dgif_lib egif_lib gifalloc gif_err gif_font gif_hash openbsd-reallocarray quantize
 cp "$G/COPYING" "$OUT/licences/giflib.COPYING"
+# libwebp (BSD), the decoder and the demuxer
+W=$OUT/src/webp
+mkdir -p "$OUT/obj/webp" "$OUT/include/webp"
+for f in "$W"/src/dec/*.c "$W"/src/demux/*.c "$W"/src/dsp/*.c "$W"/src/utils/*.c; do
+	$CC -I"$W" -DWEBP_USE_THREAD -c "$f" -o "$OUT/obj/webp/$(basename "$f" .c).o"
+done
+rm -f "$OUT/lib/libwebp.a"
+xcrun ar rcs "$OUT/lib/libwebp.a" "$OUT/obj/webp"/*.o
+cp "$W/src/webp/decode.h" "$W/src/webp/demux.h" "$W/src/webp/mux_types.h" "$W/src/webp/types.h" "$OUT/include/webp/"
+cp "$W/COPYING" "$OUT/licences/libwebp.COPYING"
 echo "codecs: $OUT/lib"

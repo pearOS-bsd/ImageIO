@@ -12,7 +12,7 @@ struct CGImageSource {
     Doc doc;
 };
 
-static const Format *const formats[] = { &fmt_png, &fmt_jpeg, &fmt_gif, &fmt_tiff, &fmt_icns, &fmt_bmp, &fmt_heic };
+static const Format *const formats[] = { &fmt_png, &fmt_jpeg, &fmt_gif, &fmt_tiff, &fmt_icns, &fmt_bmp, &fmt_heic, &fmt_webp, &fmt_ico };
 #define NFORMATS (sizeof formats / sizeof *formats)
 
 static CFArrayRef allowed;   /* CGImageSourceSetAllowableTypes */
@@ -380,7 +380,8 @@ CGImageMetadataRef CGImageSourceCopyMetadataAtIndex(CGImageSourceRef isrc, size_
 CFArrayRef CGImageSourceCopyTypeIdentifiers(void) {
     CFMutableArrayRef a = CFArrayCreateMutable(NULL, NFORMATS, &kCFTypeArrayCallBacks);
     static const char *const order[] = { "public.jpeg", "public.png", "com.compuserve.gif", "public.tiff",
-                                         "com.microsoft.bmp", "com.apple.icns", "public.heic" };
+                                         "com.microsoft.bmp", "com.apple.icns", "public.heic",
+        "com.microsoft.ico", "org.webmproject.webp" };
     for (size_t i = 0; i < sizeof order / sizeof *order; i++) {
         CFStringRef u = CFStringCreateWithCString(NULL, order[i], kCFStringEncodingUTF8);
         CFArrayAppendValue(a, u);

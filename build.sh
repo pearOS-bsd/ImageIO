@@ -9,7 +9,7 @@ MINOS=${MINOS:-26.0}
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 CC="$(xcrun --sdk macosx --find clang) -arch $ARCH -mmacosx-version-min=$MINOS -isysroot $SDK"
 
-[ -s "$WORK/codecs/lib/libgif.a" ] || ARCH=$ARCH MINOS=$MINOS sh "$HERE/codecs.sh" "$WORK/codecs"
+[ -s "$WORK/codecs/lib/libwebp.a" ] || ARCH=$ARCH MINOS=$MINOS sh "$HERE/codecs.sh" "$WORK/codecs"
 python3 "$HERE/tools/gen.py" "$HERE/docs/symbols.tsv" "$HERE/src" "$WORK/gen"
 
 # libde265 (LGPL), unmodified, as a library of its own that can be replaced
@@ -45,7 +45,7 @@ L=$WORK/codecs/lib
 $CC -dynamiclib -o "$F/Versions/A/ImageIO" \
 	-install_name /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO \
 	-compatibility_version 1 -current_version 1 -Wl,-not_for_dyld_shared_cache -Wl,-exported_symbols_list,"$WORK/gen/exports.txt" \
-	"$WORK"/obj/*.o "$L/libpng.a" "$L/libtiff.a" "$L/libjpeg.a" "$L/libgif.a" -lz -lexpat \
+	"$WORK"/obj/*.o "$L/libpng.a" "$L/libtiff.a" "$L/libjpeg.a" "$L/libgif.a" "$L/libwebp.a" -lz -lexpat \
 	"$WORK/libde265.dylib" \
 	-framework CoreFoundation -framework CoreGraphics -framework IOSurface
 cp "$WORK/codecs/licences"/* "$F/Versions/A/Resources/Licenses/"

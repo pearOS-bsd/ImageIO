@@ -279,7 +279,7 @@ extern CGImageRef CGImageCreateByMatchingToColorSpace(CGImageRef, CGColorSpaceRe
 extern CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef);
 
 static void do_private(void) {
-    const char *types[] = {"public.jpeg", "public.png", "public.tiff", "com.compuserve.gif", "com.microsoft.bmp", "com.apple.icns", "public.heic", "no.such"};
+    const char *types[] = {"public.jpeg", "public.png", "public.tiff", "com.compuserve.gif", "com.microsoft.bmp", "com.apple.icns", "public.heic", "com.microsoft.ico", "org.webmproject.webp", "no.such"};
     for (size_t i = 0; i < sizeof types / sizeof *types; i++) {
         CFStringRef u = CFStringCreateWithCString(NULL, types[i], kCFStringEncodingUTF8);
         CFArrayRef a = CGImageSourceCopyTypeExtensions(u);

@@ -82,7 +82,7 @@ CGImageRef CGImageCreateFromIOSurface(IOSurfaceRef surface, CFDictionaryRef opti
 CFArrayRef CGImageSourceCopyTypeExtensions(CFStringRef type) {
     static const struct { const char *type, *ext; } all[] = {
         { "public.jpeg", "jpg jpeg jpe jfif jps" }, { "public.png", "png" }, { "com.compuserve.gif", "gif" },
-        { "public.tiff", "tiff tif fax g3 jfx jfax efx" }, { "com.microsoft.bmp", "bmp" }, { "com.apple.icns", "icns" }, { "public.heic", "heic" },
+        { "public.tiff", "tiff tif fax g3 jfx jfax efx" }, { "com.microsoft.bmp", "bmp" }, { "com.apple.icns", "icns" }, { "public.heic", "heic" }, { "com.microsoft.ico", "ico" }, { "org.webmproject.webp", "webp" },
     };
     CFMutableArrayRef list = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
     for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
